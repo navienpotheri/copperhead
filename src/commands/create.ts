@@ -928,20 +928,32 @@ interface StageCost {
   cacheHits: number;
 }
 
-/** Quote a path/value for a copy-pasteable resume command (5.3). */
-function shellQuote(s: string): string {
+/**
+ * Quote a path/value for a copy-pasteable resume command (5.3). On POSIX that is
+ * single quotes. On Windows the shell is not known: a bare word (a path with
+ * backslashes is one) and double quotes work in cmd.exe and PowerShell alike, but
+ * single quotes are only PowerShell's, and `%`, `$` and a backtick are live inside
+ * double quotes (cmd expands %VAR%, PowerShell runs $(...)), so those get PowerShell's
+ * literal single quotes, the one place cmd cannot be served.
+ */
+export function shellQuote(s: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') {
+    if (/^[A-Za-z0-9_@+=:,./\\-]+$/.test(s)) return s;
+    return /[%$`"]/.test(s) ? `'${s.replace(/'/g, "''")}'` : `"${s}"`;
+  }
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
 /** The single command that resumes this pipeline, reconstructed from the run's
  *  own options so the operator never has to remember the flags (5.3). */
-function resumeCommand(opts: CreateOptions): string {
+export function resumeCommand(opts: CreateOptions, platform: NodeJS.Platform = process.platform): string {
+  const q = (s: string): string => shellQuote(s, platform);
   const parts = ['copperhead'];
   const repo = path.resolve(opts.repoRoot);
-  if (repo !== process.cwd()) parts.push('--repo', shellQuote(repo));
+  if (repo !== process.cwd()) parts.push('--repo', q(repo));
   // Absolute --brief so the command resolves the same from any cwd; a relative
   // path would break when resumed from a different directory (F6).
-  parts.push('create', '--brief', shellQuote(path.resolve(opts.briefPath)), '--model', shellQuote(opts.model));
+  parts.push('create', '--brief', q(path.resolve(opts.briefPath)), '--model', q(opts.model));
   if (opts.interactive) parts.push('--interactive');
   return parts.join(' ');
 }
